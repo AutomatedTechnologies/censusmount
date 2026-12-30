@@ -1,0 +1,41 @@
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Harness
+        run: sh tests/run-tests.sh
+      - name: Package and identity gate
+        run: python3 tools/package.py
+      - name: Sample run against local test server
+        run: |
+          mkdir -p /tmp/cm-sample && echo censusmount-sample > /tmp/cm-sample/index.html
+          (cd /tmp/cm-sample && python3 -m http.server 18741 &)
+          sleep 2
+          dist/CensusMount.app/Contents/MacOS/CensusMount --probe http://127.0.0.1:18741/index.html
+          dist/CensusMount.app/Contents/MacOS/CensusMount --version
+          dist/CensusMount.app/Contents/MacOS/CensusMount --selftest
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CensusMount-0.1.0
+          path: dist/CensusMount-0.1.0.zip
+          if-no-files-found: error
+      - name: Release v0.1.0 (self-release, GITHUB_TOKEN)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.1.0 >/dev/null 2>&1; then
+            echo "release v0.1.0 exists; asset left as published"
+          else
+            gh release create v0.1.0 dist/CensusMount-0.1.0.zip \
+              --title "CensusMount 0.1.0" \
+              --notes "CensusMount 0.1.0 — first release. Mount WebDAV/SMB as Finder volumes; mirror SFTP/S3 to a local folder. No licence key. macOS 10.15+. Ad-hoc signed, not notarized. Status testing."
+          fi
